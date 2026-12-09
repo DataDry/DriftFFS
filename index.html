@@ -181,6 +181,12 @@
   body.chrome-off #restoreHint{
     opacity:1;transform:translateX(-50%) translateY(0);
     transition:opacity .35s .5s,transform .35s .5s;
+    /* readable window: visible ~0.5s→4.5s after hiding, then gone for good */
+    animation:hintGone 6.5s .5s forwards;
+  }
+  @keyframes hintGone{
+    0%,60%{opacity:1}
+    100%{opacity:0}
   }
 
   @media (max-width:760px){
@@ -238,8 +244,9 @@
       <input type="range" id="s-fade" min="0.005" max="0.3" step="0.005"></div>
     <div class="row"><span>Glow</span>
       <label class="switch"><input type="checkbox" id="t-glow"><span class="track"></span></label></div>
-    <div class="row"><span>Animate</span>
-      <label class="switch"><input type="checkbox" id="t-animate" checked><span class="track"></span></label></div>
+    <div class="row"><span>Evolve field</span>
+      <label class="switch" title="On: the noise field slowly morphs over time (strength = Evolution slider). Off: field frozen, particles still flow.">
+        <input type="checkbox" id="t-animate" checked><span class="track"></span></label></div>
   </div>
 
   <div class="sect">
@@ -430,7 +437,7 @@ function repaintBackground(){ paintBackground(1); }
 /* ---------- simulation ---------- */
 let noise = new Simplex(state.seed);
 let px, py, ox, oy, pc;           // Float32Arrays: pos, old pos, color idx
-let simT = 0, simSteps = 0;
+let simT = 0, simSteps = 0, tHist = [0];
 let running = true;
 
 function allocParticles(){
@@ -453,7 +460,7 @@ function respawn(i,rnd){
   ox[i]=px[i]; oy[i]=py[i];
 }
 
-let lastFrame=performance.now(), fpsAvg=60, dtAvg=16.7;
+let lastFrame=performance.now(), fpsAvg=60;
 
 function step(dt){
   const {speed, scale, turns} = state;
@@ -491,6 +498,7 @@ function step(dt){
     ctx.stroke();
   }
   if(state.animate) simT += state.evolve*dt*0.001;
+  if(tHist.length<1e6) tHist.push(simT); // exact per-step field time for replay
   simSteps++;
 }
 
@@ -510,7 +518,6 @@ function loop(now){
   const dt = Math.min(now-lastFrame, 50);
   lastFrame = now;
   fpsAvg += (1000/Math.max(dt,1) - fpsAvg)*0.05;
-  dtAvg += (dt-dtAvg)*0.08;
   fade();
   step(dt);
   updateStats();
@@ -519,7 +526,7 @@ function loop(now){
 function updateStats(){
   if(!state.stats) return;
   if((simSteps&15)===0){
-    statsEl.textContent = `${Math.round(fpsAvg)} fps · ${state.particles} particles · seed ${state.seed}`;
+    statsEl.textContent = `${Math.round(fpsAvg)} fps · ${state.particles} particles · seed ${state.seed}${(state.animate&&state.evolve>0)?" · evolving":""}`;
   }
 }
 
@@ -527,12 +534,18 @@ function regenerate(newSeed){
   if(newSeed!==undefined) state.seed=newSeed;
   noise = new Simplex(state.seed);
   step._rnd = mulberry32(state.seed ^ 0x9e3779b9);
-  simT=0; simSteps=0;
+  simT=0; simSteps=0; tHist=[0];
   allocParticles();
   repaintBackground();
 }
 
-/* ---------- offline render (hi-res export) ---------- */
+/* ---------- offline render (hi-res export) ----------
+   Replays the LIVE simulation exactly — same CSS-space coordinates, same
+   noise field, same respawn stream, same per-step field time (recorded in
+   tHist while live) — into a canvas at ss-times the pixel density.
+   Consequence: with animation off and devicePixelRatio == ss, the render
+   is bit-identical to a screenshot; at any other scale it is the same
+   artwork, simply sampled sharper. */
 function renderOffline(scaleFactor){
   const w = Math.round(W*scaleFactor), h = Math.round(H*scaleFactor);
   const off = document.createElement("canvas");
@@ -541,7 +554,7 @@ function renderOffline(scaleFactor){
   octx.setTransform(scaleFactor,0,0,scaleFactor,0,0);
   const [r,g,b]=hexToRgb(PALETTES[state.palette].bg);
   octx.fillStyle=`rgb(${r},${g},${b})`;
-  octx.fillRect(0,0,w,h);
+  octx.fillRect(0,0,W,H);
 
   // deterministic replay: same seed, same step count as live sim
   const rnd = mulberry32(state.seed ^ 0x9e3779b9);
@@ -550,39 +563,39 @@ function renderOffline(scaleFactor){
   const pc2=new Uint8Array(state.particles);
   const spawn = mulberry32(state.seed);
   for(let i=0;i<state.particles;i++){
-    px2[i]=spawn()*w; py2[i]=spawn()*h;
+    px2[i]=spawn()*W; py2[i]=spawn()*H;
     ox2[i]=px2[i]; oy2[i]=py2[i];
     pc2[i]=(spawn()*4)|0;
   }
   const colors = PALETTES[state.palette].colors;
   const TAU=Math.PI*2, {speed,scale,turns,lw}=state;
   const margin=4;
-  let t=0;
   octx.lineWidth=lw; octx.lineCap="round";
-  if(state.glow){ octx.shadowBlur=6; }
   for(let s=0;s<simSteps;s++){
+    // Fade FIRST with shadows off — exactly like live fade(); otherwise the
+    // fade rect inherits the last stroke's shadow and washes the canvas.
+    octx.shadowBlur=0;
     octx.fillStyle=`rgba(${r},${g},${b},${state.fade})`;
-    octx.fillRect(0,0,w,h);
+    octx.fillRect(0,0,W,H);
+    if(state.glow) octx.shadowBlur=6;
     for(let c=0;c<4;c++){
       octx.strokeStyle=colors[c];
       if(state.glow) octx.shadowColor=colors[c];
       octx.beginPath();
       for(let i=0;i<state.particles;i++){
         if(pc2[i]!==c) continue;
+        const t = tHist[s];
         const a = noise.noise3(px2[i]*scale, py2[i]*scale, t)*TAU*turns;
         const nx=px2[i]+Math.cos(a)*speed, ny=py2[i]+Math.sin(a)*speed;
         octx.moveTo(ox2[i],oy2[i]); octx.lineTo(nx,ny);
         ox2[i]=nx; oy2[i]=ny; px2[i]=nx; py2[i]=ny;
-        if(nx<-margin||nx>w+margin||ny<-margin||ny>h+margin||((i+s)%240===0)) respawnInto(i);
+        if(nx<-margin||nx>W+margin||ny<-margin||ny>H+margin||((i+s)%240===0)) respawnInto(i);
       }
       octx.stroke();
     }
-    // Replay uses the live average frame time so the field's time base
-    // matches what was on screen (was a fixed 16ms assumption before).
-    if(state.animate) t+=state.evolve*dtAvg*0.001;
   }
   function respawnInto(i){
-    px2[i]=rnd()*w; py2[i]=rnd()*h; ox2[i]=px2[i]; oy2[i]=py2[i];
+    px2[i]=rnd()*W; py2[i]=rnd()*H; ox2[i]=px2[i]; oy2[i]=py2[i];
   }
   return off;
 }

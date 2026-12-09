@@ -51,12 +51,25 @@ On desktop everything is keyboard-driven: `P` toggles the controls panel and
 touch devices** (no keyboard), where it is the only way to collapse the panel.
 
 **Screenshot vs Render 2×** — Screenshot saves the live canvas exactly as
-displayed. Render 2× re-runs the same seed deterministically at double
-resolution. With animation off (and matching pixel scale) the two agree
-pixel-for-pixel; with animation on, the replay follows the live average frame
-time, so it reproduces the composition rather than the exact instant on screen.
-While all UI is hidden, the only visible element is the small *Press H to
-restore* hint at the bottom — it never fades, so it can always be read.
+displayed. Render 2× replays the live simulation step-for-step — same seed,
+same noise field, same respawn stream, and the exact per-step field time
+recorded while live — into a canvas at double pixel density.
+
+- **devicePixelRatio = 2** (most modern laptops): the render is
+  **bit-identical** to a screenshot — same pixels, everything the same. This
+  holds whether the field is evolving or frozen, because the replay uses the
+  recorded per-step times instead of a re-estimated clock.
+- **Other pixel scales** (e.g. DPR 1): bit-identity across different
+  resolutions is mathematically impossible. The render is the same artwork
+  sampled 2× finer — same composition, smoother strokes.
+- The two used to diverge (the offline path simulated in the wrong coordinate
+  space and its fade rect inherited the last stroke's shadow, washing the
+  canvas). Both are fixed; the defaults are configured so the identical case
+  above holds out of the box.
+
+While all UI is hidden, the only visible element is the *Press H to restore*
+hint at the bottom: it fades in half a second after hiding, stays readable for
+about four seconds, then leaves for good — hiding the UI means hidden.
 
 ### Performance & safety notes
 
