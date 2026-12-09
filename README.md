@@ -30,16 +30,19 @@ npx serve .        # or: python -m http.server
 - **Scene** — 5 palettes (keys `1`–`5`) and 6 curated presets (Aurora, Ember, Monsoon, Ink, Circuit, Silk)
 - **Motion** — particles, speed, noise scale, curl, field evolution
 - **Stroke** — line width, trail fade, glow, animate on/off
-- **Actions** — regenerate, *Surprise me*, pause, copy link, save PNG, **Hi-Res 2×** (deterministic offline re-render)
+- **Actions** — regenerate, *Surprise me*, pause, copy link, **Screenshot**
+  (exactly what's on screen, screen resolution), **Render 2× PNG** (deterministic
+  re-render of the same seed at double resolution — a fresh artwork render, not
+  a screenshot, so expect different pixels but identical composition)
 
 ### Keyboard
 
 | Key | Action | Key | Action |
 |---|---|---|---|
-| `Space` | pause / resume | `E` | save PNG |
+| `Space` | pause / resume | `E` | screenshot |
 | `R` | new seed | `1`–`5` | palettes |
-| `S` | surprise me | `H` | hide panel |
-| `C` | cinema mode (hide ALL chrome) | | |
+| `S` | surprise me | `H` | hide all UI |
+| `P` | toggle controls panel | | |
 
 ### Performance & safety notes
 
@@ -72,7 +75,7 @@ node tests\smoke.test.cjs
 
 Boots the studio headlessly (stubbed DOM) and exercises every interactive path:
 frames, palettes, presets, sliders, toggles, all keyboard shortcuts, buttons, and
-the Hi-Res offline renderer.
+the Render-2× offline renderer.
 
 ## Hosting on GitHub Pages
 

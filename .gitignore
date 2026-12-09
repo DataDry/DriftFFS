@@ -1,3 +1,6 @@
 # Python bytecode from the CLI renderer
 __pycache__/
 *.pyc
+
+# Local exports/screenshots dropped in the project root — never commit these
+drift-*.png

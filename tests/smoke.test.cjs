@@ -147,12 +147,17 @@ for (const k of ["1", "2", "3", "4", "5"]) key(k);
 key("h"); key("h"); key("e");
 console.log("ok: keyboard shortcuts (space/r/s/1-5/h/e)");
 
-// cinema mode (C) hides all chrome via body class
-key("c");
-if (!documentStub.body.classList.contains("cinema")) throw new Error("cinema class not applied");
-key("c");
-if (documentStub.body.classList.contains("cinema")) throw new Error("cinema class not removed");
-console.log("ok: cinema mode toggles on body");
+// H hides all chrome via body class; P toggles panel only
+key("h");
+if (!documentStub.body.classList.contains("chrome-off")) throw new Error("chrome-off class not applied");
+key("h");
+if (documentStub.body.classList.contains("chrome-off")) throw new Error("chrome-off class not removed");
+const panelEl = () => elements["panel"];
+key("p");
+if (!panelEl().classList.contains("hidden")) throw new Error("panel not hidden by P");
+key("p");
+if (panelEl().classList.contains("hidden")) throw new Error("panel not restored by P");
+console.log("ok: H hides all chrome, P toggles panel");
 
 // fps counter toggle: independent preference, overrides updates when off
 const tStats = elements["t-stats"];
@@ -163,7 +168,7 @@ frames(20);
 if (elements["stats"].textContent !== txtBefore) throw new Error("stats updated while toggle off");
 tStats.checked = true; tStats.fire("change", { target: tStats });
 if (elements["stats"].classList.contains("off")) throw new Error("stats not restored by toggle");
-console.log("ok: fps counter toggle independent of cinema keybind");
+console.log("ok: fps counter toggle independent of hide-all keybind");
 
 // buttons
 elements["b-regen"].click();

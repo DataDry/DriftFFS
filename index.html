@@ -161,10 +161,10 @@
   }
   #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 
-  /* ---------- cinema mode (C): hide every piece of chrome ---------- */
+  /* ---------- hide-all-UI mode (H): hides every piece of chrome ---------- */
   #topbar,#hint,#stats{transition:opacity .3s}
-  body.cinema #topbar,body.cinema #panel,body.cinema #hint,
-  body.cinema #stats,body.cinema #toast{opacity:0;pointer-events:none}
+  body.chrome-off #topbar,body.chrome-off #panel,body.chrome-off #hint,
+  body.chrome-off #stats,body.chrome-off #toast{opacity:0;pointer-events:none}
   #stats.off{display:none}
 
   @media (max-width:760px){
@@ -183,7 +183,7 @@
     <span class="sub">flow field studio</span>
   </div>
   <div class="spacer"></div>
-  <button id="btnPanel" title="Toggle panel (H)">Panel</button>
+  <button id="btnPanel" title="Hide controls (P)">Hide controls</button>
 </header>
 
 <aside id="panel">
@@ -244,19 +244,19 @@
       <button class="btn" id="b-link">
         <svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
         Copy link</button>
-      <button class="btn" id="b-export">
+      <button class="btn" id="b-export" title="Save exactly what is on screen right now, at screen resolution">
         <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
-        Save PNG</button>
-      <button class="btn" id="b-hires">
+        Screenshot</button>
+      <button class="btn" id="b-hires" title="Deterministically re-render this artwork at double resolution (fresh render of the same seed; takes a few seconds)">
         <svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"/></svg>
-        Hi-Res 2×</button>
+        Render 2× PNG</button>
     </div>
   </div>
 </aside>
 
 <div id="hint">
   <kbd>Space</kbd> pause &nbsp; <kbd>R</kbd> regenerate &nbsp; <kbd>S</kbd> surprise<br>
-  <kbd>E</kbd> save PNG &nbsp; <kbd>1–5</kbd> palettes &nbsp; <kbd>H</kbd> hide panel &nbsp; <kbd>C</kbd> cinema
+  <kbd>E</kbd> screenshot &nbsp; <kbd>1–5</kbd> palettes &nbsp; <kbd>H</kbd> hide all UI &nbsp; <kbd>P</kbd> panel
 </div>
 <div id="stats"></div>
 <div id="toast"></div>
@@ -675,16 +675,19 @@ function buildUI(){
     navigator.clipboard.writeText(location.href).then(()=>toast("Link copied")).catch(()=>toast("Copy failed"));
   });
   $("b-export").addEventListener("click",()=>{
-    download(canvas,`drift-${state.seed}-${state.palette}.png`);
-    toast("PNG saved");
+    const name=`drift-${state.seed}-${state.palette}-${canvas.width}x${canvas.height}-screen.png`;
+    download(canvas,name);
+    toast(`Screenshot saved — ${canvas.width}×${canvas.height}`);
   });
   $("b-hires").addEventListener("click",()=>{
-    toast("Rendering 2× …");
+    toast("Re-rendering at 2× …");
+    const t0=performance.now();
     setTimeout(()=>{
       try{
         const off=renderOffline(2);
-        download(off,`drift-${state.seed}-${state.palette}-2x.png`);
-        toast("Hi-Res PNG saved");
+        const name=`drift-${state.seed}-${state.palette}-${off.width}x${off.height}-render.png`;
+        download(off,name);
+        toast(`Render saved — ${off.width}×${off.height} in ${((performance.now()-t0)/1000).toFixed(1)}s`);
       }catch(err){ toast("Render failed"); console.error(err); }
     },30);
   });
@@ -737,30 +740,42 @@ function togglePause(){
 function togglePanel(){
   const hidden=$("panel").classList.toggle("hidden");
   statsEl.classList.toggle("wide",hidden);
+  // Live label so the control reads as a button, not a caption.
+  $("btnPanel").textContent=hidden?"Show controls":"Hide controls";
+  $("btnPanel").title=hidden?"Show controls (P)":"Hide controls (P)";
 }
-/* fps counter visibility is a user preference, independent of cinema mode */
+/* fps counter visibility is a user preference, independent of chrome hiding */
 function applyStatsVis(){
   statsEl.classList.toggle("off",!state.stats);
 }
-/* cinema mode (C): hides ALL chrome — topbar/watermark, panel, hints,
-   fps counter, panel button, toasts. The fps toggle stays authoritative
-   for what the counter does after cinema ends. */
-function toggleCinema(){
-  document.body.classList.toggle("cinema");
+/* Hide ALL chrome (topbar/watermark, panel, hints, fps, toasts).
+   The fps toggle stays authoritative for what the counter does afterwards. */
+function toggleChrome(){
+  const off=document.body.classList.toggle("chrome-off");
+  toast(off?"UI hidden — press H to restore":"UI restored");
 }
 
 /* ---------- keyboard ---------- */
 window.addEventListener("keydown",e=>{
   const tag=e.target.tagName;
-  if(tag==="INPUT"||tag==="TEXTAREA") return;
+  // Only real text entry blocks shortcuts; sliders/checkboxes must not swallow Space.
+  const typing=tag==="TEXTAREA"||(tag==="INPUT"&&e.target.type!=="range"&&e.target.type!=="checkbox");
+  if(typing) return;
   const k=e.key.toLowerCase();
-  if(tag==="BUTTON"&&(k===" "||k==="enter")) return; // let buttons handle their own keys
-  if(k===" "){e.preventDefault();togglePause();}
+  if(k===" "){
+    e.preventDefault(); // no page scroll, no native widget activation
+    if(e.repeat) return; // holding Space must not flap pause
+    // Clear focus so the NEXT Space can't re-trigger the last-toggled widget.
+    const ae=document.activeElement;
+    if(ae&&ae!==document.body&&ae.blur) ae.blur();
+    togglePause();
+    return;
+  }
   else if(k==="r"){regenerate((Math.random()*1e9)|0);pushState();toast("New seed");}
   else if(k==="s"){surprise();}
   else if(k==="e"){$("b-export").click();}
-  else if(k==="h"){togglePanel();}
-  else if(k==="c"){toggleCinema();}
+  else if(k==="h"){toggleChrome();}
+  else if(k==="p"){togglePanel();}
   else if(k>="1"&&k<="5"){
     const name=Object.keys(PALETTES)[+k-1];
     if(name) setPalette(name);
