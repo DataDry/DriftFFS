@@ -7,6 +7,8 @@ Generative flow-field art in two flavors that share the same algorithm:
 | 🎨 **Studio** | Interactive, zero-dependency web app. Tweak, animate, export PNGs. | `index.html` — just open it in a browser |
 | ⌨️ **CLI** | Headless batch renderer for wallpapers, pure Python stdlib. | `cli/drift.py` |
 
+**Try it live:** [driftffs.datadry.net](https://driftffs.datadry.net) · [GitHub Pages mirror](https://datadry.github.io/DriftFFS)
+
 ![default aurora render](samples/default-aurora.png)
 
 *Samples: `default-aurora.png` · `ember.png` · `blossom-ink.png` · `neon.png` — all seed `1337`, fully reproducible.*
@@ -104,19 +106,19 @@ Boots the studio headlessly (stubbed DOM) and exercises every interactive path:
 frames, palettes, presets, sliders, toggles, all keyboard shortcuts, buttons, and
 the Render-2× offline renderer.
 
-## Hosting on GitHub Pages
+## Hosting
 
 The studio is one self-contained HTML file, so it runs from `file://`, any static
-host, or GitHub Pages with zero build step.
+host, or GitHub Pages with zero build step. It currently lives in two places that
+stay in sync (the workflow redeploys on every push to `main`):
 
-1. Push this repo to GitHub (default branch `main`).
-2. Enable Pages once: **Settings → Pages → Source: GitHub Actions**.
-3. The included workflow (`.github/workflows/pages.yml`) assembles a clean bundle
-   (`index.html` + `samples/`) and deploys it on every push to `main`.
-   Your site: `https://<user>.github.io/<repo>/`.
+- **Primary:** <https://driftffs.datadry.net> — self-hosted.
+- **Mirror:** <https://datadry.github.io/DriftFFS> — GitHub Pages, deployed by
+  the bundled `.github/workflows/pages.yml` (`index.html` + `samples/` bundle).
 
-Prefer no Actions? Point Pages at branch `main`, folder `/ (root)` instead —
-`index.html` already lives at the root.
+To set the mirror up on a fork: push to `main`, then **Settings → Pages →
+Source: GitHub Actions**. Prefer no Actions? Point Pages at branch `main`,
+folder `/ (root)` instead — `index.html` already lives at the root.
 
 Because the whole composition state lives in the URL hash, any artwork you tweak
 is shareable as a direct link to the hosted site (`Copy link` button).
