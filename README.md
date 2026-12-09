@@ -30,6 +30,8 @@ npx serve .        # or: python -m http.server
 - **Scene** — 5 palettes (keys `1`–`5`) and 6 curated presets (Aurora, Ember, Monsoon, Ink, Circuit, Silk)
 - **Motion** — particles, speed, noise scale, curl, field evolution
 - **Stroke** — line width, trail fade, glow, animate on/off
+- **Display** — FPS counter on/off, plus an opt-in to keep the counter visible
+  while all UI is hidden (`H`)
 - **Actions** — regenerate, *Surprise me*, pause, copy link, **Screenshot**
   (exactly what's on screen, screen resolution), **Render 2× PNG** (deterministic
   re-render of the same seed at double resolution — a fresh artwork render, not
@@ -43,6 +45,18 @@ npx serve .        # or: python -m http.server
 | `R` | new seed | `1`–`5` | palettes |
 | `S` | surprise me | `H` | hide all UI |
 | `P` | toggle controls panel | | |
+
+On desktop everything is keyboard-driven: `P` toggles the controls panel and
+`H` hides all UI. The hide/show-controls button in the top bar appears **only on
+touch devices** (no keyboard), where it is the only way to collapse the panel.
+
+**Screenshot vs Render 2×** — Screenshot saves the live canvas exactly as
+displayed. Render 2× re-runs the same seed deterministically at double
+resolution. With animation off (and matching pixel scale) the two agree
+pixel-for-pixel; with animation on, the replay follows the live average frame
+time, so it reproduces the composition rather than the exact instant on screen.
+While all UI is hidden, the only visible element is the small *Press H to
+restore* hint at the bottom — it never fades, so it can always be read.
 
 ### Performance & safety notes
 

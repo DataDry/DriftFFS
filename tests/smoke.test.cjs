@@ -170,6 +170,17 @@ tStats.checked = true; tStats.fire("change", { target: tStats });
 if (elements["stats"].classList.contains("off")) throw new Error("stats not restored by toggle");
 console.log("ok: fps counter toggle independent of hide-all keybind");
 
+// keep-fps-while-hidden option
+const tKeep = elements["t-keepstats"];
+tKeep.checked = true; tKeep.fire("change", { target: tKeep });
+if (!documentStub.body.classList.contains("keep-stats")) throw new Error("keep-stats class not applied");
+key("h");
+if (elements["stats"].classList.contains("off")) throw new Error("stats disabled while keep-stats on");
+key("h");
+tKeep.checked = false; tKeep.fire("change", { target: tKeep });
+if (documentStub.body.classList.contains("keep-stats")) throw new Error("keep-stats class not removed");
+console.log("ok: keep-fps-while-hidden option");
+
 // buttons
 elements["b-regen"].click();
 elements["b-random"].click();
