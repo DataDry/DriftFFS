@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Repository: https://github.com/DataDry/DriftFFS
 """drift — a headless generative "flow field" art renderer.
 
 Drift traces N particles through a procedural flow field built from 3D
