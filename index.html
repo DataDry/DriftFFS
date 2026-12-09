@@ -1,0 +1,788 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drift — Flow Field Studio</title>
+<meta name="description" content="Drift — a zero-dependency generative flow-field art studio in a single HTML file. Tweak, animate, export PNGs, share via URL.">
+<meta name="theme-color" content="#07090f">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Drift — Flow Field Studio">
+<meta property="og:description" content="Generative flow-field art in one HTML file. Zero dependencies, shareable URLs, PNG export.">
+<meta property="og:image" content="samples/default-aurora.png">
+<style>
+  :root{
+    --bg:#07090f;
+    --panel:rgba(16,20,30,.72);
+    --panel-border:rgba(255,255,255,.09);
+    --text:#e8ecf4;
+    --text-dim:#8b93a7;
+    --accent:#6ef3c4;
+    --accent2:#8d7bff;
+    --radius:14px;
+    --font:ui-sans-serif,system-ui,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;overflow:hidden;background:var(--bg);font-family:var(--font);color:var(--text)}
+  canvas{position:fixed;inset:0;display:block}
+
+  /* ---------- top bar ---------- */
+  #topbar{
+    position:fixed;top:0;left:0;right:0;z-index:5;
+    display:flex;align-items:center;gap:14px;
+    padding:16px 22px;pointer-events:none;
+    background:linear-gradient(to bottom,rgba(7,9,15,.55),transparent);
+  }
+  #topbar .brand{display:flex;align-items:baseline;gap:12px}
+  #topbar h1{
+    font-size:15px;font-weight:600;letter-spacing:.42em;text-transform:uppercase;
+    background:linear-gradient(90deg,var(--accent),var(--accent2));
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  #topbar .sub{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--text-dim)}
+  #topbar .spacer{flex:1}
+  #btnPanel{
+    pointer-events:auto;cursor:pointer;border:1px solid var(--panel-border);
+    background:var(--panel);backdrop-filter:blur(14px);color:var(--text);
+    border-radius:10px;padding:8px 14px;font-size:12px;letter-spacing:.08em;
+    transition:border-color .2s,color .2s;
+  }
+  #btnPanel:hover{border-color:var(--accent);color:var(--accent)}
+
+  /* ---------- control panel ---------- */
+  #panel{
+    position:fixed;top:64px;right:18px;bottom:18px;z-index:6;
+    width:300px;overflow-y:auto;overscroll-behavior:contain;
+    background:var(--panel);backdrop-filter:blur(18px);
+    border:1px solid var(--panel-border);border-radius:var(--radius);
+    padding:18px 18px 22px;
+    transition:transform .28s cubic-bezier(.4,0,.2,1),opacity .28s;
+    scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.18) transparent;
+  }
+  #panel.hidden{transform:translateX(calc(100% + 30px));opacity:0;pointer-events:none}
+  #panel::-webkit-scrollbar{width:6px}
+  #panel::-webkit-scrollbar-thumb{background:rgba(255,255,255,.15);border-radius:3px}
+
+  .sect{margin-bottom:20px}
+  .sect h2{
+    font-size:10px;font-weight:600;letter-spacing:.24em;text-transform:uppercase;
+    color:var(--text-dim);margin-bottom:10px;display:flex;align-items:center;gap:8px;
+  }
+  .sect h2::after{content:"";flex:1;height:1px;background:var(--panel-border)}
+
+  /* palette chips */
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{
+    cursor:pointer;border:1px solid var(--panel-border);border-radius:9px;
+    padding:6px 10px;font-size:11px;letter-spacing:.05em;color:var(--text-dim);
+    background:rgba(255,255,255,.03);transition:all .15s;display:flex;align-items:center;gap:7px;
+  }
+  .chip .dot{width:9px;height:9px;border-radius:50%}
+  .chip:hover{color:var(--text);border-color:rgba(255,255,255,.25)}
+  .chip.active{color:var(--text);border-color:var(--accent);background:rgba(110,243,196,.08)}
+
+  /* presets */
+  .presets{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .preset{
+    cursor:pointer;border:1px solid var(--panel-border);border-radius:10px;
+    padding:9px 10px;background:rgba(255,255,255,.03);transition:all .15s;text-align:left;
+  }
+  .preset .p-name{font-size:12px;font-weight:600;letter-spacing:.03em}
+  .preset .p-desc{font-size:10px;color:var(--text-dim);margin-top:2px}
+  .preset:hover{border-color:rgba(255,255,255,.28)}
+  .preset.active{border-color:var(--accent2);background:rgba(141,123,255,.1)}
+
+  /* sliders */
+  .ctl{margin-bottom:13px}
+  .ctl label{display:flex;justify-content:space-between;font-size:11.5px;color:var(--text-dim);margin-bottom:6px}
+  .ctl label output{color:var(--text);font-variant-numeric:tabular-nums;font-weight:500}
+  input[type=range]{
+    -webkit-appearance:none;appearance:none;width:100%;height:22px;background:transparent;cursor:pointer;
+  }
+  input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:rgba(255,255,255,.12)}
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:14px;height:14px;border-radius:50%;margin-top:-5px;
+    background:var(--text);border:none;box-shadow:0 0 0 3px rgba(110,243,196,.25);transition:box-shadow .15s;
+  }
+  input[type=range]:hover::-webkit-slider-thumb{box-shadow:0 0 0 5px rgba(110,243,196,.35)}
+  input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:rgba(255,255,255,.12)}
+  input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--text);border:none}
+
+  /* toggle + buttons */
+  .row{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .row span{font-size:11.5px;color:var(--text-dim)}
+  .switch{position:relative;width:36px;height:20px;flex:none}
+  .switch input{opacity:0;width:0;height:0}
+  .switch .track{
+    position:absolute;inset:0;border-radius:20px;background:rgba(255,255,255,.12);
+    transition:background .2s;cursor:pointer;
+  }
+  .switch .track::after{
+    content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;
+    background:var(--text);transition:transform .2s;
+  }
+  .switch input:checked + .track{background:var(--accent)}
+  .switch input:checked + .track::after{transform:translateX(16px);background:#07090f}
+
+  .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .btn{
+    cursor:pointer;border:1px solid var(--panel-border);border-radius:10px;
+    background:rgba(255,255,255,.04);color:var(--text);
+    padding:9px 8px;font-size:11.5px;letter-spacing:.04em;font-family:var(--font);
+    transition:all .15s;display:flex;align-items:center;justify-content:center;gap:6px;
+  }
+  .btn:hover{border-color:var(--accent);color:var(--accent)}
+  .btn.primary{grid-column:1/-1;background:linear-gradient(90deg,rgba(110,243,196,.16),rgba(141,123,255,.16));border-color:rgba(110,243,196,.4)}
+  .btn.primary:hover{border-color:var(--accent);color:var(--accent)}
+  .btn svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+  /* hint + stats */
+  #hint{
+    position:fixed;left:22px;bottom:16px;z-index:5;font-size:11px;color:var(--text-dim);
+    letter-spacing:.04em;pointer-events:none;line-height:1.8;
+  }
+  #hint kbd{
+    display:inline-block;padding:1px 6px;border:1px solid var(--panel-border);border-radius:5px;
+    font-family:ui-monospace,Consolas,monospace;font-size:10px;color:var(--text);
+    background:rgba(255,255,255,.05);margin-right:2px;
+  }
+  #stats{
+    position:fixed;right:336px;bottom:16px;z-index:5;font-size:11px;color:var(--text-dim);
+    font-variant-numeric:tabular-nums;letter-spacing:.06em;pointer-events:none;
+    transition:right .28s;
+  }
+  #stats.wide{right:22px}
+
+  #toast{
+    position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(20px);z-index:9;
+    background:var(--panel);border:1px solid var(--panel-border);backdrop-filter:blur(14px);
+    color:var(--text);border-radius:10px;padding:9px 18px;font-size:12px;letter-spacing:.04em;
+    opacity:0;pointer-events:none;transition:all .3s;
+  }
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  /* ---------- cinema mode (C): hide every piece of chrome ---------- */
+  #topbar,#hint,#stats{transition:opacity .3s}
+  body.cinema #topbar,body.cinema #panel,body.cinema #hint,
+  body.cinema #stats,body.cinema #toast{opacity:0;pointer-events:none}
+  #stats.off{display:none}
+
+  @media (max-width:760px){
+    #panel{width:min(300px,86vw)}
+    #hint{display:none}
+    #stats{right:22px}
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<header id="topbar">
+  <div class="brand">
+    <h1>Drift</h1>
+    <span class="sub">flow field studio</span>
+  </div>
+  <div class="spacer"></div>
+  <button id="btnPanel" title="Toggle panel (H)">Panel</button>
+</header>
+
+<aside id="panel">
+  <div class="sect">
+    <h2>Scene</h2>
+    <div class="chips" id="chips"></div>
+  </div>
+
+  <div class="sect">
+    <h2>Presets</h2>
+    <div class="presets" id="presets"></div>
+  </div>
+
+  <div class="sect">
+    <h2>Motion</h2>
+    <div class="ctl"><label>Particles <output id="o-particles"></output></label>
+      <input type="range" id="s-particles" min="100" max="3000" step="50"></div>
+    <div class="ctl"><label>Speed <output id="o-speed"></output></label>
+      <input type="range" id="s-speed" min="0.2" max="6" step="0.1"></div>
+    <div class="ctl"><label>Noise scale <output id="o-scale"></output></label>
+      <input type="range" id="s-scale" min="0.0004" max="0.006" step="0.0001"></div>
+    <div class="ctl"><label>Curl <output id="o-turns"></output></label>
+      <input type="range" id="s-turns" min="0.5" max="6" step="0.1"></div>
+    <div class="ctl"><label>Evolution <output id="o-evolve"></output></label>
+      <input type="range" id="s-evolve" min="0" max="1.5" step="0.01"></div>
+  </div>
+
+  <div class="sect">
+    <h2>Stroke</h2>
+    <div class="ctl"><label>Line width <output id="o-lw"></output></label>
+      <input type="range" id="s-lw" min="0.3" max="6" step="0.1"></div>
+    <div class="ctl"><label>Trail fade <output id="o-fade"></output></label>
+      <input type="range" id="s-fade" min="0.005" max="0.3" step="0.005"></div>
+    <div class="row"><span>Glow</span>
+      <label class="switch"><input type="checkbox" id="t-glow"><span class="track"></span></label></div>
+    <div class="row"><span>Animate</span>
+      <label class="switch"><input type="checkbox" id="t-animate" checked><span class="track"></span></label></div>
+  </div>
+
+  <div class="sect">
+    <h2>Display</h2>
+    <div class="row"><span>FPS counter</span>
+      <label class="switch"><input type="checkbox" id="t-stats" checked><span class="track"></span></label></div>
+  </div>
+
+  <div class="sect">
+    <h2>Actions</h2>
+    <div class="btns">
+      <button class="btn primary" id="b-regen">
+        <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/></svg>
+        Regenerate</button>
+      <button class="btn" id="b-random">
+        <svg viewBox="0 0 24 24"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+        Surprise me</button>
+      <button class="btn" id="b-pause">
+        <svg viewBox="0 0 24 24" id="ic-pause"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>
+        <span id="tx-pause">Pause</span></button>
+      <button class="btn" id="b-link">
+        <svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
+        Copy link</button>
+      <button class="btn" id="b-export">
+        <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+        Save PNG</button>
+      <button class="btn" id="b-hires">
+        <svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"/></svg>
+        Hi-Res 2×</button>
+    </div>
+  </div>
+</aside>
+
+<div id="hint">
+  <kbd>Space</kbd> pause &nbsp; <kbd>R</kbd> regenerate &nbsp; <kbd>S</kbd> surprise<br>
+  <kbd>E</kbd> save PNG &nbsp; <kbd>1–5</kbd> palettes &nbsp; <kbd>H</kbd> hide panel &nbsp; <kbd>C</kbd> cinema
+</div>
+<div id="stats"></div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+/* ============================================================
+   DRIFT — flow field studio
+   Single file, zero dependencies. Canvas 2D + simplex noise.
+   ============================================================ */
+
+/* ---------- seeded RNG (mulberry32) ---------- */
+function mulberry32(seed){
+  let a = seed >>> 0;
+  return function(){
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/* ---------- 3D simplex noise (Gustavson port) ---------- */
+const GRAD3 = new Float32Array([
+  1,1,0, -1,1,0, 1,-1,0, -1,-1,0,
+  1,0,1, -1,0,1, 1,0,-1, -1,0,-1,
+  0,1,1, 0,-1,1, 0,1,-1, 0,-1,-1
+]);
+const F3 = 1/3, G3 = 1/6;
+
+class Simplex{
+  constructor(seed){
+    const perm = new Uint8Array(256);
+    for(let i=0;i<256;i++) perm[i]=i;
+    const rnd = mulberry32(seed);
+    for(let i=255;i>0;i--){
+      const j = (rnd()*(i+1))|0;
+      const t = perm[i]; perm[i]=perm[j]; perm[j]=t;
+    }
+    this.p = new Uint8Array(512);
+    for(let i=0;i<512;i++) this.p[i]=perm[i&255];
+  }
+  noise3(xin,yin,zin){
+    const p = this.p;
+    let n0=0,n1=0,n2=0,n3=0;
+    const s = (xin+yin+zin)*F3;
+    const i = Math.floor(xin+s), j = Math.floor(yin+s), k = Math.floor(zin+s);
+    const t = (i+j+k)*G3;
+    const x0 = xin-(i-t), y0 = yin-(j-t), z0 = zin-(k-t);
+    let i1,j1,k1,i2,j2,k2;
+    if(x0>=y0){
+      if(y0>=z0){i1=1;j1=0;k1=0;i2=1;j2=1;k2=0;}
+      else if(x0>=z0){i1=1;j1=0;k1=0;i2=1;j2=0;k2=1;}
+      else {i1=0;j1=0;k1=1;i2=1;j2=0;k2=1;}
+    }else{
+      if(y0<z0){i1=0;j1=0;k1=1;i2=0;j2=1;k2=1;}
+      else if(x0<z0){i1=0;j1=1;k1=0;i2=0;j2=1;k2=1;}
+      else {i1=0;j1=1;k1=0;i2=1;j2=1;k2=0;}
+    }
+    const x1=x0-i1+G3,   y1=y0-j1+G3,   z1=z0-k1+G3;
+    const x2=x0-i2+2*G3, y2=y0-j2+2*G3, z2=z0-k2+2*G3;
+    const x3=x0-1+3*G3,  y3=y0-1+3*G3,  z3=z0-1+3*G3;
+    const ii=i&255, jj=j&255, kk=k&255;
+    let t0=0.6-x0*x0-y0*y0-z0*z0;
+    if(t0>0){
+      const g=(p[ii+p[jj+p[kk]]]%12)*3; t0*=t0;
+      n0=t0*t0*(GRAD3[g]*x0+GRAD3[g+1]*y0+GRAD3[g+2]*z0);
+    }
+    let t1=0.6-x1*x1-y1*y1-z1*z1;
+    if(t1>0){
+      const g=(p[ii+i1+p[jj+j1+p[kk+k1]]]%12)*3; t1*=t1;
+      n1=t1*t1*(GRAD3[g]*x1+GRAD3[g+1]*y1+GRAD3[g+2]*z1);
+    }
+    let t2=0.6-x2*x2-y2*y2-z2*z2;
+    if(t2>0){
+      const g=(p[ii+i2+p[jj+j2+p[kk+k2]]]%12)*3; t2*=t2;
+      n2=t2*t2*(GRAD3[g]*x2+GRAD3[g+1]*y2+GRAD3[g+2]*z2);
+    }
+    let t3=0.6-x3*x3-y3*y3-z3*z3;
+    if(t3>0){
+      const g=(p[ii+1+p[jj+1+p[kk+1]]]%12)*3; t3*=t3;
+      n3=t3*t3*(GRAD3[g]*x3+GRAD3[g+1]*y3+GRAD3[g+2]*z3);
+    }
+    return 32*(n0+n1+n2+n3);
+  }
+}
+
+/* ---------- palettes & presets ---------- */
+const PALETTES = {
+  aurora:  {bg:"#07090f", colors:["#6ef3c4","#48b6fe","#8d7bff","#e072ff"]},
+  ember:   {bg:"#0d0705", colors:["#ffd166","#ffb347","#ff7847","#ff4d6d"]},
+  ocean:   {bg:"#040918", colors:["#9ee7ff","#48b6fe","#3a7bd5","#7ef0d4"]},
+  blossom: {bg:"#fdf6ee", colors:["#2e2620","#8a4b2a","#c97b3d","#d8a03e"]},
+  neon:    {bg:"#050505", colors:["#00f5d4","#f15bb5","#fee440","#9b5de5"]},
+};
+const PRESETS = [
+  {name:"Aurora",  desc:"slow borealis veil",  palette:"aurora",  particles:900,  speed:1.6, scale:0.0016, turns:2.0, evolve:0.15, lw:1.2, fade:0.045, glow:true},
+  {name:"Ember",   desc:"restless fireflies",  palette:"ember",   particles:1500, speed:2.4, scale:0.0022, turns:2.6, evolve:0.22, lw:1.0, fade:0.06,  glow:true},
+  {name:"Monsoon", desc:"wide storm currents", palette:"ocean",   particles:700,  speed:3.4, scale:0.0011, turns:1.6, evolve:0.10, lw:2.6, fade:0.03,  glow:false},
+  {name:"Ink",     desc:"sumi-e on paper",     palette:"blossom", particles:1100, speed:1.8, scale:0.0018, turns:2.2, evolve:0.0,  lw:1.4, fade:0.012, glow:false},
+  {name:"Circuit", desc:"neon lattice bloom",  palette:"neon",    particles:2000, speed:2.0, scale:0.0028, turns:3.2, evolve:0.35, lw:0.8, fade:0.08,  glow:true},
+  {name:"Silk",    desc:"fine silver threads", palette:"ocean",   particles:2400, speed:1.2, scale:0.0009, turns:1.2, evolve:0.06, lw:0.5, fade:0.02,  glow:false},
+];
+
+/* ---------- state ---------- */
+const state = {
+  seed: (Math.random()*1e9)|0,
+  palette: "aurora",
+  particles: 900,
+  speed: 1.6,
+  scale: 0.0016,
+  turns: 2.0,
+  evolve: 0.15,
+  lw: 1.2,
+  fade: 0.045,
+  glow: true,
+  animate: true,
+  stats: true,
+};
+
+/* ---------- canvas ---------- */
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+let W=0, H=0, DPR=1;
+
+function resize(){
+  DPR = Math.min(window.devicePixelRatio||1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = Math.round(W*DPR);
+  canvas.height = Math.round(H*DPR);
+  canvas.style.width = W+"px";
+  canvas.style.height = H+"px";
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  repaintBackground();
+}
+
+function hexToRgb(hex){
+  const n = parseInt(hex.slice(1),16);
+  return [(n>>16)&255,(n>>8)&255,n&255];
+}
+function paintBackground(alpha){
+  const [r,g,b] = hexToRgb(PALETTES[state.palette].bg);
+  ctx.fillStyle = `rgba(${r},${g},${b},${alpha===undefined?1:alpha})`;
+  ctx.fillRect(0,0,W,H);
+}
+function repaintBackground(){ paintBackground(1); }
+
+/* ---------- simulation ---------- */
+let noise = new Simplex(state.seed);
+let px, py, ox, oy, pc;           // Float32Arrays: pos, old pos, color idx
+let simT = 0, simSteps = 0;
+let running = true;
+
+function allocParticles(){
+  const n = state.particles;
+  px=new Float32Array(n); py=new Float32Array(n);
+  ox=new Float32Array(n); oy=new Float32Array(n);
+  pc=new Uint8Array(n);
+  spawnAll();
+}
+function spawnAll(){
+  const rnd = mulberry32(state.seed);
+  for(let i=0;i<state.particles;i++){
+    px[i]=rnd()*W; py[i]=rnd()*H;
+    ox[i]=px[i]; oy[i]=py[i];
+    pc[i]=(rnd()*4)|0;
+  }
+}
+function respawn(i,rnd){
+  px[i]=rnd()*W; py[i]=rnd()*H;
+  ox[i]=px[i]; oy[i]=py[i];
+}
+
+let lastFrame=performance.now(), fpsAvg=60;
+
+function step(dt){
+  const {speed, scale, turns} = state;
+  const TAU = Math.PI*2;
+  const margin = 4;
+  const rnd = step._rnd || (step._rnd = mulberry32(state.seed ^ 0x9e3779b9));
+  const colors = PALETTES[state.palette].colors;
+
+  ctx.lineWidth = state.lw;
+  ctx.lineCap = "round";
+  if(state.glow){
+    ctx.shadowBlur = 6;
+  } else {
+    ctx.shadowBlur = 0;
+  }
+
+  // batch strokes by color to reduce state changes
+  for(let c=0;c<4;c++){
+    ctx.strokeStyle = colors[c];
+    if(state.glow) ctx.shadowColor = colors[c];
+    ctx.beginPath();
+    for(let i=0;i<state.particles;i++){
+      if(pc[i]!==c) continue;
+      const a = noise.noise3(px[i]*scale, py[i]*scale, simT)*TAU*turns;
+      const nx = px[i]+Math.cos(a)*speed;
+      const ny = py[i]+Math.sin(a)*speed;
+      ctx.moveTo(ox[i],oy[i]);
+      ctx.lineTo(nx,ny);
+      ox[i]=nx; oy[i]=ny;
+      px[i]=nx; py[i]=ny;
+      if(nx<-margin||nx>W+margin||ny<-margin||ny>H+margin||((i+simSteps)%240===0)){
+        respawn(i,rnd);
+      }
+    }
+    ctx.stroke();
+  }
+  if(state.animate) simT += state.evolve*dt*0.001;
+  simSteps++;
+}
+
+function fade(){
+  if(state.fade<=0) return;
+  const [r,g,b] = hexToRgb(PALETTES[state.palette].bg);
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = `rgba(${r},${g},${b},${state.fade})`;
+  ctx.fillRect(0,0,W,H);
+}
+
+let rafId=0;
+function loop(now){
+  if(document.hidden){ rafId=0; return; } // hard stop when tab is hidden — zero background load
+  rafId = requestAnimationFrame(loop);
+  if(!running) { lastFrame=now; return; }
+  const dt = Math.min(now-lastFrame, 50);
+  lastFrame = now;
+  fpsAvg += (1000/Math.max(dt,1) - fpsAvg)*0.05;
+  fade();
+  step(dt);
+  updateStats();
+}
+
+function updateStats(){
+  if(!state.stats) return;
+  if((simSteps&15)===0){
+    statsEl.textContent = `${Math.round(fpsAvg)} fps · ${state.particles} particles · seed ${state.seed}`;
+  }
+}
+
+function regenerate(newSeed){
+  if(newSeed!==undefined) state.seed=newSeed;
+  noise = new Simplex(state.seed);
+  step._rnd = mulberry32(state.seed ^ 0x9e3779b9);
+  simT=0; simSteps=0;
+  allocParticles();
+  repaintBackground();
+}
+
+/* ---------- offline render (hi-res export) ---------- */
+function renderOffline(scaleFactor){
+  const w = Math.round(W*scaleFactor), h = Math.round(H*scaleFactor);
+  const off = document.createElement("canvas");
+  off.width=w; off.height=h;
+  const octx = off.getContext("2d");
+  octx.setTransform(scaleFactor,0,0,scaleFactor,0,0);
+  const [r,g,b]=hexToRgb(PALETTES[state.palette].bg);
+  octx.fillStyle=`rgb(${r},${g},${b})`;
+  octx.fillRect(0,0,w,h);
+
+  // deterministic replay: same seed, same step count as live sim
+  const rnd = mulberry32(state.seed ^ 0x9e3779b9);
+  const ox2=new Float32Array(state.particles), oy2=new Float32Array(state.particles);
+  const px2=new Float32Array(state.particles), py2=new Float32Array(state.particles);
+  const pc2=new Uint8Array(state.particles);
+  const spawn = mulberry32(state.seed);
+  for(let i=0;i<state.particles;i++){
+    px2[i]=spawn()*w; py2[i]=spawn()*h;
+    ox2[i]=px2[i]; oy2[i]=py2[i];
+    pc2[i]=(spawn()*4)|0;
+  }
+  const colors = PALETTES[state.palette].colors;
+  const TAU=Math.PI*2, {speed,scale,turns,lw}=state;
+  const margin=4;
+  let t=0;
+  octx.lineWidth=lw; octx.lineCap="round";
+  if(state.glow){ octx.shadowBlur=6*scaleFactor; }
+  for(let s=0;s<simSteps;s++){
+    octx.fillStyle=`rgba(${r},${g},${b},${state.fade})`;
+    octx.fillRect(0,0,w,h);
+    for(let c=0;c<4;c++){
+      octx.strokeStyle=colors[c];
+      if(state.glow) octx.shadowColor=colors[c];
+      octx.beginPath();
+      for(let i=0;i<state.particles;i++){
+        if(pc2[i]!==c) continue;
+        const a = noise.noise3(px2[i]*scale, py2[i]*scale, t)*TAU*turns;
+        const nx=px2[i]+Math.cos(a)*speed, ny=py2[i]+Math.sin(a)*speed;
+        octx.moveTo(ox2[i],oy2[i]); octx.lineTo(nx,ny);
+        ox2[i]=nx; oy2[i]=ny; px2[i]=nx; py2[i]=ny;
+        if(nx<-margin||nx>w+margin||ny<-margin||ny>h+margin||((i+s)%240===0)) respawnInto(i);
+      }
+      octx.stroke();
+    }
+    if(state.animate) t+=state.evolve*0.016;
+  }
+  function respawnInto(i){
+    px2[i]=rnd()*w; py2[i]=rnd()*h; ox2[i]=px2[i]; oy2[i]=py2[i];
+  }
+  return off;
+}
+
+function download(canvasEl,name){
+  const a=document.createElement("a");
+  a.download=name;
+  a.href=canvasEl.toDataURL("image/png");
+  a.click();
+}
+
+/* ---------- URL state ---------- */
+const KEYS=["seed","palette","particles","speed","scale","turns","evolve","lw","fade","glow","animate","stats"];
+function pushState(){
+  const p=new URLSearchParams();
+  for(const k of KEYS){
+    let v=state[k];
+    if(typeof v==="boolean") v=v?"1":"0";
+    p.set(k,v);
+  }
+  history.replaceState(null,"","#"+p.toString());
+}
+function loadState(){
+  const hash=location.hash.slice(1);
+  if(!hash) return;
+  const p=new URLSearchParams(hash);
+  for(const k of KEYS){
+    if(!p.has(k)) continue;
+    let v=p.get(k);
+    if(k==="glow"||k==="animate"||k==="stats") state[k]=(v==="1");
+    else if(k==="palette"){ if(PALETTES[v]) state.palette=v; }
+    else if(k==="seed") state.seed=parseInt(v,10)||state.seed;
+    else state[k]=parseFloat(v);
+  }
+}
+
+/* ---------- UI wiring ---------- */
+const $=id=>document.getElementById(id);
+const statsEl=$("stats");
+const toastEl=$("toast");
+let toastTimer=0;
+function toast(msg){
+  toastEl.textContent=msg;
+  toastEl.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>toastEl.classList.remove("show"),1800);
+}
+
+const SLIDERS=[
+  ["particles","s-particles","o-particles",v=>Math.round(v)],
+  ["speed","s-speed","o-speed",v=>v.toFixed(1)],
+  ["scale","s-scale","o-scale",v=>v.toFixed(4)],
+  ["turns","s-turns","o-turns",v=>v.toFixed(1)],
+  ["evolve","s-evolve","o-evolve",v=>v.toFixed(2)],
+  ["lw","s-lw","o-lw",v=>v.toFixed(1)],
+  ["fade","s-fade","o-fade",v=>v.toFixed(3)],
+];
+
+function syncUI(){
+  for(const [key,sid,oid,fmt] of SLIDERS){
+    $(sid).value=state[key];
+    $(oid).textContent=fmt(state[key]);
+  }
+  $("t-glow").checked=state.glow;
+  $("t-animate").checked=state.animate;
+  $("t-stats").checked=state.stats;
+  applyStatsVis();
+  for(const chip of document.querySelectorAll(".chip"))
+    chip.classList.toggle("active",chip.dataset.pal===state.palette);
+  for(const pre of document.querySelectorAll(".preset"))
+    pre.classList.toggle("active",pre.dataset.idx===String(activePreset));
+}
+
+let activePreset=0;
+function buildUI(){
+  const chips=$("chips");
+  Object.keys(PALETTES).forEach((name,idx)=>{
+    const el=document.createElement("button");
+    el.className="chip"; el.dataset.pal=name;
+    el.title=`Palette ${idx+1}`;
+    const dot=document.createElement("span");
+    dot.className="dot";
+    dot.style.background=`linear-gradient(135deg,${PALETTES[name].colors[0]},${PALETTES[name].colors[2]})`;
+    el.appendChild(dot);
+    el.appendChild(document.createTextNode(name));
+    el.addEventListener("click",()=>{ setPalette(name); });
+    chips.appendChild(el);
+  });
+
+  const presets=$("presets");
+  PRESETS.forEach((p,idx)=>{
+    const el=document.createElement("button");
+    el.className="preset"; el.dataset.idx=idx;
+    el.innerHTML=`<div class="p-name">${p.name}</div><div class="p-desc">${p.desc}</div>`;
+    el.addEventListener("click",()=>applyPreset(idx));
+    presets.appendChild(el);
+  });
+
+  for(const [key,sid] of SLIDERS){
+    $(sid).addEventListener("input",e=>{
+      state[key]=parseFloat(e.target.value);
+      $(sid.replace("s-","o-")).textContent=fmtFor(key,state[key]);
+      if(key==="particles") allocParticles();
+      pushState();
+    });
+  }
+  $("t-glow").addEventListener("change",e=>{state.glow=e.target.checked;pushState();});
+  $("t-animate").addEventListener("change",e=>{state.animate=e.target.checked;pushState();});
+  $("t-stats").addEventListener("change",e=>{state.stats=e.target.checked;applyStatsVis();pushState();});
+
+  $("b-regen").addEventListener("click",()=>{regenerate((Math.random()*1e9)|0);pushState();toast("New seed");});
+  $("b-random").addEventListener("click",surprise);
+  $("b-pause").addEventListener("click",togglePause);
+  $("b-link").addEventListener("click",()=>{
+    pushState();
+    navigator.clipboard.writeText(location.href).then(()=>toast("Link copied")).catch(()=>toast("Copy failed"));
+  });
+  $("b-export").addEventListener("click",()=>{
+    download(canvas,`drift-${state.seed}-${state.palette}.png`);
+    toast("PNG saved");
+  });
+  $("b-hires").addEventListener("click",()=>{
+    toast("Rendering 2× …");
+    setTimeout(()=>{
+      try{
+        const off=renderOffline(2);
+        download(off,`drift-${state.seed}-${state.palette}-2x.png`);
+        toast("Hi-Res PNG saved");
+      }catch(err){ toast("Render failed"); console.error(err); }
+    },30);
+  });
+  $("btnPanel").addEventListener("click",togglePanel);
+}
+function fmtFor(key,v){
+  for(const [k,, ,fmt] of SLIDERS) if(k===key) return fmt(v);
+  return v;
+}
+
+function setPalette(name){
+  state.palette=name;
+  repaintBackground();
+  syncUI(); pushState();
+}
+function applyPreset(idx){
+  activePreset=idx;
+  const p=PRESETS[idx];
+  Object.assign(state,{
+    palette:p.palette, particles:p.particles, speed:p.speed, scale:p.scale,
+    turns:p.turns, evolve:p.evolve, lw:p.lw, fade:p.fade, glow:p.glow,
+  });
+  regenerate();
+  syncUI(); pushState();
+  toast(`Preset — ${p.name}`);
+}
+function surprise(){
+  const pals=Object.keys(PALETTES);
+  state.palette=pals[(Math.random()*pals.length)|0];
+  state.particles=200+((Math.random()*22)|0)*100;
+  state.speed=+(0.6+Math.random()*3.4).toFixed(1);
+  state.scale=+(0.0006+Math.random()*0.0034).toFixed(4);
+  state.turns=+(0.8+Math.random()*3.4).toFixed(1);
+  state.evolve=+(Math.random()*0.5).toFixed(2);
+  state.lw=+(0.4+Math.random()*2.4).toFixed(1);
+  state.fade=+(0.01+Math.random()*0.08).toFixed(3);
+  state.glow=Math.random()<0.6;
+  activePreset=-1;
+  regenerate((Math.random()*1e9)|0);
+  syncUI(); pushState();
+  toast("Rolled a new dream");
+}
+function togglePause(){
+  running=!running;
+  $("tx-pause").textContent=running?"Pause":"Resume";
+  $("ic-pause").innerHTML=running
+    ?'<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>'
+    :'<path d="M6 4l14 8-14 8z"/>';
+}
+function togglePanel(){
+  const hidden=$("panel").classList.toggle("hidden");
+  statsEl.classList.toggle("wide",hidden);
+}
+/* fps counter visibility is a user preference, independent of cinema mode */
+function applyStatsVis(){
+  statsEl.classList.toggle("off",!state.stats);
+}
+/* cinema mode (C): hides ALL chrome — topbar/watermark, panel, hints,
+   fps counter, panel button, toasts. The fps toggle stays authoritative
+   for what the counter does after cinema ends. */
+function toggleCinema(){
+  document.body.classList.toggle("cinema");
+}
+
+/* ---------- keyboard ---------- */
+window.addEventListener("keydown",e=>{
+  const tag=e.target.tagName;
+  if(tag==="INPUT"||tag==="TEXTAREA") return;
+  const k=e.key.toLowerCase();
+  if(tag==="BUTTON"&&(k===" "||k==="enter")) return; // let buttons handle their own keys
+  if(k===" "){e.preventDefault();togglePause();}
+  else if(k==="r"){regenerate((Math.random()*1e9)|0);pushState();toast("New seed");}
+  else if(k==="s"){surprise();}
+  else if(k==="e"){$("b-export").click();}
+  else if(k==="h"){togglePanel();}
+  else if(k==="c"){toggleCinema();}
+  else if(k>="1"&&k<="5"){
+    const name=Object.keys(PALETTES)[+k-1];
+    if(name) setPalette(name);
+  }
+});
+
+/* ---------- boot ---------- */
+document.addEventListener("visibilitychange",()=>{
+  if(!document.hidden && rafId===0){ lastFrame=performance.now(); rafId=requestAnimationFrame(loop); }
+});
+let resizeTimer=0;
+window.addEventListener("resize",()=>{
+  clearTimeout(resizeTimer);
+  resizeTimer=setTimeout(()=>{resize();regenerate(state.seed);},150);
+});
+loadState();
+buildUI();
+resize();
+regenerate(state.seed);
+syncUI();
+pushState();
+rafId=requestAnimationFrame(loop);
+</script>
+</body>
+</html>
