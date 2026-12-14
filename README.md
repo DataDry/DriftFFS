@@ -33,7 +33,9 @@ npx serve .        # or: python -m http.server
 - **Motion** — particles, speed, noise scale, curl, field evolution
 - **Stroke** — line width, trail fade, glow, animate on/off
 - **Display** — FPS counter on/off, plus an opt-in to keep the counter visible
-  while all UI is hidden (`H`)
+  while all UI is hidden (`H`), and an optional **FPS limit** (cap 15–240):
+  artwork speed is time-based, so the cap changes smoothness and power draw —
+  never how fast the piece flows
 - **Actions** — regenerate, *Surprise me*, pause, copy link, **Screenshot**
   (exactly what's on screen, screen resolution), **Render 2× PNG** (deterministic
   re-render of the same seed at double resolution — a fresh artwork render, not
@@ -86,7 +88,9 @@ recorded while live — into a canvas at double pixel density.
 
 While all UI is hidden, the only visible element is the *Press H to restore*
 hint at the bottom: it fades in half a second after hiding, stays readable for
-about four seconds, then leaves for good — hiding the UI means hidden.
+about four seconds, then leaves for good — hiding the UI means hidden. A thin
+accent bar along its bottom edge drains across those seven seconds, so you can
+see exactly when it will go away.
 
 ### Performance & safety notes
 

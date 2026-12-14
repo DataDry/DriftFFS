@@ -106,6 +106,7 @@
 
   /* sliders */
   .ctl{margin-bottom:13px}
+  .ctl.disabled{opacity:.35;pointer-events:none} /* cap slider dimmed while the limit is off */
   .ctl label{display:flex;justify-content:space-between;font-size:11.5px;color:var(--text-dim);margin-bottom:6px}
   .ctl label output{color:var(--text);font-variant-numeric:tabular-nums;font-weight:500}
   input[type=range]{
@@ -201,7 +202,7 @@
   /* escape-hatch hint: only visible while UI is hidden, never fades away */
   #restoreHint{
     position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(10px);
-    z-index:8;opacity:0;pointer-events:none;
+    z-index:8;opacity:0;pointer-events:none;overflow:hidden;
     background:var(--panel);border:1px solid var(--panel-border);backdrop-filter:blur(14px);
     color:var(--text-dim);border-radius:10px;padding:8px 16px;font-size:12px;letter-spacing:.04em;
     transition:opacity .35s,transform .35s;
@@ -216,6 +217,14 @@
     0%,60%{opacity:1}
     100%{opacity:0}
   }
+  /* countdown bar: drains across the hint's whole lifetime on the same
+     6.5s/.5s clock as hintGone, so you can see exactly when it goes away */
+  #restoreHint .bar{
+    position:absolute;left:0;bottom:0;height:2px;width:100%;
+    background:var(--accent);transform-origin:left center;
+  }
+  body.chrome-off #restoreHint .bar{animation:hintBar 6.5s .5s linear forwards}
+  @keyframes hintBar{from{transform:scaleX(1)}to{transform:scaleX(0)}}
 
   @media (max-width:760px){
     #panel{width:min(300px,86vw)}
@@ -287,6 +296,10 @@
       <label class="switch"><input type="checkbox" id="t-stats" checked><span class="track"></span></label></div>
     <div class="row"><span>Keep FPS while UI hidden</span>
       <label class="switch"><input type="checkbox" id="t-keepstats"><span class="track"></span></label></div>
+    <div class="row"><span>FPS limit</span>
+      <label class="switch" title="Cap the render rate to save power. Artwork speed is time-based and stays the same at any cap."><input type="checkbox" id="t-fpslimit"><span class="track"></span></label></div>
+    <div class="ctl" id="c-fpscap"><label>Cap <output id="o-fpscap"></output></label>
+      <input type="range" id="s-fpscap" min="15" max="240" step="5"></div>
   </div>
 
   <div class="sect">
@@ -321,7 +334,7 @@
 </div>
 <div id="stats"></div>
 <div id="toast"></div>
-<div id="restoreHint">Press <kbd>H</kbd> to restore the interface</div>
+<div id="restoreHint">Press <kbd>H</kbd> to restore the interface<span class="bar" aria-hidden="true"></span></div>
 
 <script>
 "use strict";
@@ -438,6 +451,11 @@ const state = {
   animate: true,
   stats: true,
   keepstats: false,
+  /* render-rate cap: fpslimit gates the rAF loop, fpscap its ceiling.
+     Artwork speed is dt-scaled in step(), so the cap changes smoothness
+     and power draw — never how fast the piece flows. */
+  fpslimit: false,
+  fpscap: 60,
 };
 
 /* ---------- canvas ---------- */
@@ -470,7 +488,7 @@ function repaintBackground(){ paintBackground(1); }
 /* ---------- simulation ---------- */
 let noise = new Simplex(state.seed);
 let px, py, ox, oy, pc;           // Float32Arrays: pos, old pos, color idx
-let simT = 0, simSteps = 0, tHist = [0];
+let simT = 0, simSteps = 0, tHist = [0], kHist = [];
 let running = true;
 
 function allocParticles(){
@@ -499,6 +517,11 @@ function step(dt){
   const {speed, scale, turns} = state;
   const TAU = Math.PI*2;
   const margin = 4;
+  /* advection is dt-scaled to a 60fps baseline: the piece flows at the same
+     wall-clock speed on 30Hz VMs, 60Hz laptops and 240Hz monitors, and an
+     fps cap changes smoothness only — never speed. kHist records each step's
+     factor so the offline replay reproduces live motion exactly. */
+  const advK = dt/16.667;
   const rnd = step._rnd || (step._rnd = mulberry32(state.seed ^ 0x9e3779b9));
   const colors = PALETTES[state.palette].colors;
 
@@ -518,8 +541,8 @@ function step(dt){
     for(let i=0;i<state.particles;i++){
       if(pc[i]!==c) continue;
       const a = noise.noise3(px[i]*scale, py[i]*scale, simT)*TAU*turns;
-      const nx = px[i]+Math.cos(a)*speed;
-      const ny = py[i]+Math.sin(a)*speed;
+      const nx = px[i]+Math.cos(a)*speed*advK;
+      const ny = py[i]+Math.sin(a)*speed*advK;
       ctx.moveTo(ox[i],oy[i]);
       ctx.lineTo(nx,ny);
       ox[i]=nx; oy[i]=ny;
@@ -531,7 +554,7 @@ function step(dt){
     ctx.stroke();
   }
   if(state.animate) simT += state.evolve*dt*0.001;
-  if(tHist.length<1e6) tHist.push(simT); // exact per-step field time for replay
+  if(tHist.length<1e6){ tHist.push(simT); kHist.push(advK); } // exact per-step field time + advection factor for replay
   simSteps++;
 }
 
@@ -548,6 +571,10 @@ function loop(now){
   if(document.hidden){ rafId=0; return; } // hard stop when tab is hidden — zero background load
   rafId = requestAnimationFrame(loop);
   if(!running) { lastFrame=now; return; }
+  // fps cap: skip whole frames until the gap catches up (lastFrame untouched,
+  // so the next real dt still carries the elapsed time and speed stays real-time)
+  const minGap = state.fpslimit ? 1000/state.fpscap - 1 : 0;
+  if(now-lastFrame < minGap) return;
   const dt = Math.min(now-lastFrame, 50);
   lastFrame = now;
   fpsAvg += (1000/Math.max(dt,1) - fpsAvg)*0.05;
@@ -567,7 +594,7 @@ function regenerate(newSeed){
   if(newSeed!==undefined) state.seed=newSeed;
   noise = new Simplex(state.seed);
   step._rnd = mulberry32(state.seed ^ 0x9e3779b9);
-  simT=0; simSteps=0; tHist=[0];
+  simT=0; simSteps=0; tHist=[0]; kHist=[];
   allocParticles();
   repaintBackground();
 }
@@ -619,7 +646,8 @@ function renderOffline(scaleFactor){
         if(pc2[i]!==c) continue;
         const t = tHist[s];
         const a = noise.noise3(px2[i]*scale, py2[i]*scale, t)*TAU*turns;
-        const nx=px2[i]+Math.cos(a)*speed, ny=py2[i]+Math.sin(a)*speed;
+        const k = kHist[s]||1; // per-step advection factor live actually used
+        const nx=px2[i]+Math.cos(a)*speed*k, ny=py2[i]+Math.sin(a)*speed*k;
         octx.moveTo(ox2[i],oy2[i]); octx.lineTo(nx,ny);
         ox2[i]=nx; oy2[i]=ny; px2[i]=nx; py2[i]=ny;
         if(nx<-margin||nx>W+margin||ny<-margin||ny>H+margin||((i+s)%240===0)) respawnInto(i);
@@ -641,7 +669,7 @@ function download(canvasEl,name){
 }
 
 /* ---------- URL state ---------- */
-const KEYS=["seed","palette","particles","speed","scale","turns","evolve","lw","fade","glow","animate","stats","keepstats"];
+const KEYS=["seed","palette","particles","speed","scale","turns","evolve","lw","fade","glow","animate","stats","keepstats","fpslimit","fpscap"];
 /* Embed mode: presentation-only view for iframe hosting (#embed=1 or auto-detect).
    Hotkeys default OFF in embed mode so a stray keypress can't surprise visitors;
    `keys=1` re-enables them, `keys=0` disables them everywhere. Neither is artwork
@@ -671,11 +699,14 @@ function loadState(){
   for(const k of KEYS){
     if(!p.has(k)) continue;
     let v=p.get(k);
-    if(k==="glow"||k==="animate"||k==="stats"||k==="keepstats") state[k]=(v==="1");
+    if(k==="glow"||k==="animate"||k==="stats"||k==="keepstats"||k==="fpslimit") state[k]=(v==="1");
     else if(k==="palette"){ if(PALETTES[v]) state.palette=v; }
     else if(k==="seed") state.seed=parseInt(v,10)||state.seed;
     else state[k]=parseFloat(v);
   }
+  // cap ceiling/floor mirror the slider bounds so a hand-edited URL can't
+  // produce a 0-division gap or an above-refresh no-op ceiling
+  state.fpscap=Math.min(240,Math.max(15,state.fpscap||60));
 }
 
 /* ---------- UI wiring ---------- */
@@ -709,6 +740,8 @@ function syncUI(){
   $("t-animate").checked=state.animate;
   $("t-stats").checked=state.stats;
   $("t-keepstats").checked=state.keepstats;
+  $("t-fpslimit").checked=state.fpslimit;
+  applyFpsCapVis();
   applyStatsVis();
   applyKeepStats();
   for(const chip of document.querySelectorAll(".chip"))
@@ -754,6 +787,8 @@ function buildUI(){
   $("t-animate").addEventListener("change",e=>{state.animate=e.target.checked;pushState();});
   $("t-stats").addEventListener("change",e=>{state.stats=e.target.checked;applyStatsVis();pushState();});
   $("t-keepstats").addEventListener("change",e=>{state.keepstats=e.target.checked;applyKeepStats();pushState();});
+  $("t-fpslimit").addEventListener("change",e=>{state.fpslimit=e.target.checked;applyFpsCapVis();pushState();});
+  $("s-fpscap").addEventListener("input",e=>{state.fpscap=parseFloat(e.target.value);$("o-fpscap").textContent=state.fpscap;pushState();});
 
   $("b-regen").addEventListener("click",()=>{regenerate((Math.random()*1e9)|0);pushState();toast("New seed");});
   $("b-random").addEventListener("click",surprise);
@@ -839,6 +874,12 @@ function applyStatsVis(){
 /* opt-in: fps counter stays visible while all UI is hidden */
 function applyKeepStats(){
   document.body.classList.toggle("keep-stats",state.keepstats);
+}
+/* cap slider only makes sense while the limit is on; keeps value+label synced */
+function applyFpsCapVis(){
+  $("s-fpscap").value=state.fpscap;
+  $("o-fpscap").textContent=state.fpscap;
+  $("c-fpscap").classList.toggle("disabled",!state.fpslimit);
 }
 /* Hide ALL chrome (topbar/watermark, panel, hints, fps, toasts).
    The fps toggle stays authoritative for what the counter does afterwards,

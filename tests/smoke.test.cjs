@@ -18,7 +18,9 @@ function makeEl(tag) {
   const el = {
     tagName: (tag || "div").toUpperCase(),
     style: {}, dataset: {}, children: [], _listeners: {},
-    textContent: "", value: "", checked: false, title: "", _html: "",
+    _text: "", get textContent(){ return this._text; }, set textContent(v){ this._text = String(v); },
+    _value: "", checked: false, title: "", _html: "",
+    get value(){ return this._value; }, set value(v){ this._value = String(v); },
     classList: {
       _s: new Set(),
       add(...cs) { cs.forEach(c => this._s.add(c)); },
@@ -252,6 +254,48 @@ console.log("ok: keep-fps-while-hidden option");
   if (!/#hint\{[^}]*text-shadow/.test(html) || !halo.test(html.match(/#hint\{[^}]*\}/)[0])) throw new Error("css: hotkey hint lacks the dual text halo");
   if (!/#stats\{[^}]*text-shadow/.test(html) || !halo.test(html.match(/#stats\{[^}]*\}/)[0])) throw new Error("css: fps counter lacks the dual text halo");
   console.log("ok: bottom scrim (dense floor, click-through, chrome-off sync, chip backing, dual halos)");
+}
+
+// fps limit: cap clamps the RENDER rate (stats must show ~cap when driven at
+// 60Hz), a cap above the refresh rate is a no-op, and the control round-trips
+// through the URL/UI wiring
+{
+  const e1 = makeEnv({ hash: "#fpslimit=1&fpscap=30" });
+  const g1 = id => e1.documentStub.getElementById(id);
+  if (!g1("t-fpslimit").checked) throw new Error("fpslimit=1: checkbox not checked");
+  if (g1("s-fpscap").value !== "30") throw new Error("fpscap=30: slider not synced");
+  if (g1("o-fpscap").textContent !== "30") throw new Error("fpscap=30: output not synced");
+  if (g1("c-fpscap").classList.contains("disabled")) throw new Error("fpslimit on: cap slider disabled");
+  e1.frames(200); // 60Hz timestamps, cap 30 -> every other frame skipped
+  const t = g1("stats").textContent;
+  if (!/30 fps/.test(t)) throw new Error("cap 30: stats shows wrong rate: " + t);
+
+  const e2 = makeEnv({ hash: "#fpslimit=1&fpscap=240" });
+  e2.frames(60); // cap above refresh must not throttle
+  if (!/60 fps/.test(e2.documentStub.getElementById("stats").textContent)) throw new Error("cap 240 on 60Hz: throttled: " + e2.documentStub.getElementById("stats").textContent);
+
+  const e3 = makeEnv({ hash: "#fpslimit=0" });
+  if (e3.documentStub.getElementById("t-fpslimit").checked) throw new Error("fpslimit=0: checkbox checked");
+  if (!e3.documentStub.getElementById("c-fpscap").classList.contains("disabled")) throw new Error("fpslimit off: cap slider not dimmed");
+
+  const e4 = makeEnv({});
+  e4.key("r"); // pushState must carry the new params without losing them
+  if (!/fpslimit=0/.test(e4.getHash()) || !/fpscap=60/.test(e4.getHash())) throw new Error("pushState dropped fps params: " + e4.getHash());
+
+  // dt-scaled advection + replay parity are the speed-consistency contract
+  if (!/const advK = dt\/16\.667;/.test(html)) throw new Error("js: step() advection is not dt-scaled");
+  if (!/kHist\.push\(advK\)/.test(html) || !/kHist\[s\]/.test(html)) throw new Error("js: offline replay does not reuse per-step advK");
+  console.log("ok: fps limit (cap throttles render, no-op above refresh, wiring, dt-scaled speed)");
+}
+
+// restore-hint countdown bar: drains across the hint's whole lifetime
+{
+  if (!/id="restoreHint">[\s\S]*?<span class="bar"/.test(html)) throw new Error("css: #restoreHint has no .bar element");
+  if (!/#restoreHint\{[^}]*overflow:hidden/.test(html)) throw new Error("css: #restoreHint does not clip the bar");
+  if (!/#restoreHint \.bar\{[^}]*transform-origin:left/.test(html)) throw new Error("css: bar does not drain from the left");
+  if (!/body\.chrome-off #restoreHint \.bar\{animation:hintBar 6\.5s \.5s linear forwards\}/.test(html)) throw new Error("css: bar animation not synced with hintGone timing");
+  if (!/@keyframes hintBar\{from\{transform:scaleX\(1\)\}to\{transform:scaleX\(0\)\}\}/.test(html)) throw new Error("css: hintBar keyframes missing");
+  console.log("ok: restore-hint countdown bar (element, clip, drain, synced timing)");
 }
 
 // buttons
