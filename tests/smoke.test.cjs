@@ -21,8 +21,8 @@ function makeEl(tag) {
     textContent: "", value: "", checked: false, title: "", _html: "",
     classList: {
       _s: new Set(),
-      add(c) { this._s.add(c); },
-      remove(c) { this._s.delete(c); },
+      add(...cs) { cs.forEach(c => this._s.add(c)); },
+      remove(...cs) { cs.forEach(c => this._s.delete(c)); },
       contains(c) { return this._s.has(c); },
       toggle(c, f) {
         if (f === undefined) { this._s.has(c) ? this._s.delete(c) : this._s.add(c); return this._s.has(c); }
@@ -55,53 +55,69 @@ function makeCanvas() {
   return cv;
 }
 
-const elements = { c: makeCanvas() };
-const created = [];
-const documentStub = {
-  getElementById(id) { return elements[id] || (elements[id] = makeEl("div")); },
-  createElement(tag) { const el = makeEl(tag); if (tag === "canvas") { el.getContext = () => makeCtx(); el.toDataURL = () => "data:,"; } created.push(el); return el; },
-  createTextNode(t) { return { nodeType: 3, textContent: t }; },
-  querySelectorAll() { return []; },
-  addEventListener() {},
-  hidden: false,
-  body: makeEl("body"),
-};
-
-let lastRaf = null, rafCount = 0;
-const winListeners = {};
-const sandbox = {
-  console, Math, JSON, Promise, Uint8Array, Float32Array, parseInt, parseFloat, isNaN,
-  URLSearchParams,
-  document: documentStub,
-  performance: { now: () => simTime },
-  requestAnimationFrame(cb) { lastRaf = cb; return ++rafCount; },
-  cancelAnimationFrame() {},
-  setTimeout: (f, ms) => setTimeout(f, 0),
-  clearTimeout,
-  history: { replaceState() {} },
-  location: { hash: "", href: "http://localhost/drift" },
-  navigator: { clipboard: { writeText: () => Promise.resolve() } },
-  innerWidth: 1280, innerHeight: 720, devicePixelRatio: 1,
-  addEventListener(t, f) { (winListeners[t] = winListeners[t] || []).push(f); },
-};
-sandbox.window = sandbox;
-sandbox.globalThis = sandbox;
 let simTime = 0;
 
-// --- boot ---
-vm.createContext(sandbox);
-vm.runInContext(script, sandbox, { filename: "drift-inline.js" });
+// --- boot harness: one fresh app instance per makeEnv call ---
+function makeEnv(opts) {
+  opts = opts || {};
+  const hash = opts.hash || "";
+  const iframe = !!opts.iframe;
+  const elements = { c: makeCanvas() };
+  const created = [];
+  const documentStub = {
+    getElementById(id) { return elements[id] || (elements[id] = makeEl("div")); },
+    createElement(tag) { const el = makeEl(tag); if (tag === "canvas") { el.getContext = () => makeCtx(); el.toDataURL = () => "data:,"; } created.push(el); return el; },
+    createTextNode(t) { return { nodeType: 3, textContent: t }; },
+    querySelectorAll() { return []; },
+    addEventListener() {},
+    hidden: false,
+    body: makeEl("body"),
+  };
+  const winListeners = {};
+  let lastRaf = null, rafCount = 0, lastHash = "";
+  const sandbox = {
+    console, Math, JSON, Promise, Uint8Array, Float32Array, parseInt, parseFloat, isNaN,
+    URLSearchParams,
+    document: documentStub,
+    performance: { now: () => simTime },
+    requestAnimationFrame(cb) { lastRaf = cb; return ++rafCount; },
+    cancelAnimationFrame() {},
+    setTimeout: (f, ms) => setTimeout(f, 0),
+    clearTimeout,
+    history: { replaceState(a, b, h) { lastHash = h || ""; } },
+    location: { hash, href: "http://localhost/drift" },
+    navigator: { clipboard: { writeText: () => Promise.resolve() } },
+    innerWidth: 1280, innerHeight: 720, devicePixelRatio: 1,
+    addEventListener(t, f) { (winListeners[t] = winListeners[t] || []).push(f); },
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  sandbox.self = sandbox;
+  sandbox.top = iframe ? { isTop: false } : sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(script, sandbox, { filename: "drift-inline.js" });
+  const frames = (n) => {
+    for (let i = 0; i < n; i++) {
+      const cb = lastRaf; lastRaf = null;
+      if (!cb) throw new Error("rAF chain broken");
+      simTime += 16.7;
+      cb(simTime);
+    }
+  };
+  const key = (k) => {
+    (winListeners["keydown"] || []).forEach(f => f({ key: k, target: { tagName: "BODY" }, preventDefault() {} }));
+  };
+  return { sandbox, documentStub, elements, created, winListeners, frames, key, getHash: () => lastHash };
+}
+
+// --- boot the main instance (top-level window, no hash) ---
+const env = makeEnv({});
+const { documentStub, elements, created } = env;
+const frames = env.frames;
+const key = env.key;
 console.log("ok: app booted without throwing");
 
 // --- drive frames ---
-function frames(n) {
-  for (let i = 0; i < n; i++) {
-    const cb = lastRaf; lastRaf = null;
-    if (!cb) throw new Error("rAF chain broken");
-    simTime += 16.7;
-    cb(simTime);
-  }
-}
 frames(45);
 console.log("ok: 45 animation frames ran");
 
@@ -110,9 +126,7 @@ if (!/fps/.test(stats)) throw new Error("stats never updated: " + JSON.stringify
 console.log("ok: stats updating ->", stats);
 
 // --- interactions ---
-function key(k) {
-  (winListeners["keydown"] || []).forEach(f => f({ key: k, target: { tagName: "BODY" }, preventDefault() {} }));
-}
+// (key/frames come from makeEnv above)
 
 // palette chips
 const chips = created.filter(e => e.dataset && e.dataset.pal);
@@ -180,6 +194,47 @@ key("h");
 tKeep.checked = false; tKeep.fire("change", { target: tKeep });
 if (documentStub.body.classList.contains("keep-stats")) throw new Error("keep-stats class not removed");
 console.log("ok: keep-fps-while-hidden option");
+
+// embed mode + hotkey policy: flag, iframe auto-detect, defaults per mode, param survival
+{
+  const e1 = makeEnv({ hash: "#embed=1" });
+  const b1 = e1.documentStub.body.classList;
+  if (!b1.contains("embed")) throw new Error("embed=1: embed class not applied");
+  if (!b1.contains("chrome-off")) throw new Error("embed=1: chrome not hidden");
+  const h0 = e1.getHash();
+  const p1 = e1.documentStub.getElementById("panel");
+  e1.key("h"); e1.key("p"); e1.key("r"); e1.key(" "); e1.key("s");
+  if (!b1.contains("chrome-off")) throw new Error("embed: H unlocked chrome");
+  if (p1.classList.contains("hidden")) throw new Error("embed: P unlocked panel");
+  if (e1.getHash() !== h0) throw new Error("embed: hotkeys fired without keys=1");
+
+  const e2 = makeEnv({ iframe: true });
+  const b2 = e2.documentStub.body.classList;
+  if (!b2.contains("embed") || !b2.contains("chrome-off")) throw new Error("iframe: embed not auto-enabled");
+
+  const e3 = makeEnv({ iframe: true, hash: "#embed=0" });
+  const b3 = e3.documentStub.body.classList;
+  if (b3.contains("embed")) throw new Error("embed=0 did not override iframe auto-detect");
+  if (b3.contains("chrome-off")) throw new Error("embed=0: chrome hidden anyway");
+
+  const e4 = makeEnv({});
+  if (e4.documentStub.body.classList.contains("embed")) throw new Error("top-level window got embed mode");
+
+  const e5 = makeEnv({ hash: "#embed=1&keys=1" });
+  const h5 = e5.getHash();
+  e5.key("r");
+  if (e5.getHash() === h5) throw new Error("keys=1: R did not regenerate in embed");
+  if (!/embed=1/.test(e5.getHash())) throw new Error("keys=1: pushState dropped embed param: " + e5.getHash());
+  e5.key("h");
+  if (e5.documentStub.body.classList.contains("chrome-off")) throw new Error("keys=1: H did not restore chrome");
+
+  const e6 = makeEnv({ hash: "#keys=0" });
+  const h6 = e6.getHash();
+  e6.key("r"); e6.key("h");
+  if (e6.getHash() !== h6) throw new Error("keys=0: hotkeys fired outside embed");
+  if (e6.documentStub.body.classList.contains("chrome-off")) throw new Error("keys=0: H fired outside embed");
+  console.log("ok: embed mode + hotkey policy (defaults per mode, keys flag, param survival)");
+}
 
 // buttons
 elements["b-regen"].click();

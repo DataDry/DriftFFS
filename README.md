@@ -52,6 +52,21 @@ On desktop everything is keyboard-driven: `P` toggles the controls panel and
 `H` hides all UI. The hide/show-controls button in the top bar appears **only on
 touch devices** (no keyboard), where it is the only way to collapse the panel.
 
+### Embedding in an `<iframe>`
+
+Drift can run as a pure artwork view inside an iframe:
+
+```html
+<iframe src="https://datadry.github.io/DriftFFS/#seed=1337&embed=1"
+        style="width:100%;height:480px;border:0" title="Drift flow-field art"></iframe>
+```
+
+- `#embed=1` forces the embed view (all chrome hidden); `#embed=0` forces the full UI even inside a frame.
+- Inside an iframe the embed view turns on automatically — `#embed=0` is the escape hatch.
+- Hotkeys are off in the embed view by default, so a stray keypress can't surprise visitors; `#keys=1` re-enables them inside the frame, `#keys=0` disables them everywhere.
+- The restore hint is suppressed in the embed view, and `pushState` keeps both flags in the hash, so shared links preserve the mode.
+- Neither hosting host sends `X-Frame-Options`, so embedding works from any origin.
+
 **Screenshot vs Render 2×** — Screenshot saves the live canvas exactly as
 displayed. Render 2× replays the live simulation step-for-step — same seed,
 same noise field, same respawn stream, and the exact per-step field time

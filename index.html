@@ -179,6 +179,8 @@
   body.chrome-off #stats,body.chrome-off #toast{opacity:0;pointer-events:none}
   /* opt-in: keep the fps counter on-screen even while UI is hidden */
   body.chrome-off.keep-stats #stats{opacity:1}
+  /* embed mode (iframe hosting): chrome stays hidden, no restore hint */
+  body.embed #restoreHint{display:none}
   #stats.off{display:none}
 
   /* escape-hatch hint: only visible while UI is hidden, never fades away */
@@ -624,6 +626,14 @@ function download(canvasEl,name){
 
 /* ---------- URL state ---------- */
 const KEYS=["seed","palette","particles","speed","scale","turns","evolve","lw","fade","glow","animate","stats","keepstats"];
+/* Embed mode: presentation-only view for iframe hosting (#embed=1 or auto-detect).
+   Hotkeys default OFF in embed mode so a stray keypress can't surprise visitors;
+   `keys=1` re-enables them, `keys=0` disables them everywhere. Neither is artwork
+   state — only explicitly-set values survive pushState. */
+let embedOn=false, keysOn=true, embedExplicit=null, keysExplicit=null;
+function detectIframe(){
+  try{ return window.self!==window.top; }catch(e){ return true; }
+}
 function pushState(){
   const p=new URLSearchParams();
   for(const k of KEYS){
@@ -631,12 +641,17 @@ function pushState(){
     if(typeof v==="boolean") v=v?"1":"0";
     p.set(k,v);
   }
+  if(embedExplicit!==null) p.set("embed",embedExplicit?"1":"0");
+  if(keysExplicit!==null) p.set("keys",keysExplicit?"1":"0");
   history.replaceState(null,"","#"+p.toString());
 }
 function loadState(){
   const hash=location.hash.slice(1);
   if(!hash) return;
   const p=new URLSearchParams(hash);
+  const ep=p.get("embed"), kp=p.get("keys");
+  if(ep==="1"||ep==="0") embedExplicit=(ep==="1");
+  if(kp==="1"||kp==="0") keysExplicit=(kp==="1");
   for(const k of KEYS){
     if(!p.has(k)) continue;
     let v=p.get(k);
@@ -823,6 +838,7 @@ window.addEventListener("keydown",e=>{
   // Only real text entry blocks shortcuts; sliders/checkboxes must not swallow Space.
   const typing=tag==="TEXTAREA"||(tag==="INPUT"&&e.target.type!=="range"&&e.target.type!=="checkbox");
   if(typing) return;
+  if(!keysOn) return; // embed view is presentation-only unless keys=1
   const k=e.key.toLowerCase();
   if(k===" "){
     e.preventDefault(); // no page scroll, no native widget activation
@@ -854,6 +870,9 @@ window.addEventListener("resize",()=>{
   resizeTimer=setTimeout(()=>{resize();regenerate(state.seed);},150);
 });
 loadState();
+embedOn = embedExplicit!==null ? embedExplicit : detectIframe();
+keysOn = keysExplicit!==null ? keysExplicit : !embedOn;
+if(embedOn) document.body.classList.add("embed","chrome-off");
 buildUI();
 resize();
 regenerate(state.seed);
