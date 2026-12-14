@@ -236,6 +236,18 @@ console.log("ok: keep-fps-while-hidden option");
   console.log("ok: embed mode + hotkey policy (defaults per mode, keys flag, param survival)");
 }
 
+// bottom scrim: mirrors the topbar gradient so hotkeys/fps stay readable on
+// light palettes; must not eat clicks and must hide together with chrome (H)
+{
+  if (!/<div id="bottomFade"/.test(html)) throw new Error("css: #bottomFade element missing");
+  if (!/#bottomFade\{[^}]*linear-gradient\(to top,\s*rgba\(7,9,15,/.test(html)) throw new Error("css: #bottomFade lacks the bottom scrim gradient");
+  if (!/#bottomFade\{[^}]*pointer-events:none/.test(html)) throw new Error("css: bottom scrim would block clicks");
+  if (!/body\.chrome-off #bottomFade/.test(html)) throw new Error("css: bottom scrim not hidden in chrome-off mode");
+  if (!/#hint\{[^}]*text-shadow/.test(html)) throw new Error("css: hotkey hint lacks text-shadow for light palettes");
+  if (!/#stats\{[^}]*text-shadow/.test(html)) throw new Error("css: fps counter lacks text-shadow for light palettes");
+  console.log("ok: bottom scrim (gradient, click-through, chrome-off sync, text halos)");
+}
+
 // buttons
 elements["b-regen"].click();
 elements["b-random"].click();

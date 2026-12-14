@@ -152,6 +152,8 @@
   #hint{
     position:fixed;left:22px;bottom:16px;z-index:5;font-size:11px;color:var(--text-dim);
     letter-spacing:.04em;pointer-events:none;line-height:1.8;
+    /* dark halo: keeps glyphs readable over light palettes (blossom) */
+    text-shadow:0 1px 2px rgba(0,0,0,.6);
   }
   #hint kbd,#restoreHint kbd{
     display:inline-block;padding:1px 6px;border:1px solid var(--panel-border);border-radius:5px;
@@ -162,6 +164,7 @@
     position:fixed;right:336px;bottom:16px;z-index:5;font-size:11px;color:var(--text-dim);
     font-variant-numeric:tabular-nums;letter-spacing:.06em;pointer-events:none;
     transition:right .28s;
+    text-shadow:0 1px 2px rgba(0,0,0,.6);
   }
   #stats.wide{right:22px}
 
@@ -173,10 +176,19 @@
   }
   #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 
+  /* bottom scrim: mirrors the topbar gradient so hotkeys / fps stay readable
+     over light palettes; slightly denser base because the eye reads small
+     dim text against a bright canvas. Hides together with the chrome. */
+  #bottomFade{
+    position:fixed;left:0;right:0;bottom:0;height:110px;z-index:4;
+    pointer-events:none;
+    background:linear-gradient(to top,rgba(7,9,15,.6),rgba(7,9,15,.3) 52%,transparent);
+  }
+
   /* ---------- hide-all-UI mode (H): hides every piece of chrome ---------- */
-  #topbar,#hint,#stats{transition:opacity .3s}
+  #topbar,#hint,#stats,#bottomFade{transition:opacity .3s}
   body.chrome-off #topbar,body.chrome-off #panel,body.chrome-off #hint,
-  body.chrome-off #stats,body.chrome-off #toast{opacity:0;pointer-events:none}
+  body.chrome-off #stats,body.chrome-off #toast,body.chrome-off #bottomFade{opacity:0;pointer-events:none}
   /* opt-in: keep the fps counter on-screen even while UI is hidden */
   body.chrome-off.keep-stats #stats{opacity:1}
   /* embed mode (iframe hosting): chrome stays hidden, no restore hint */
@@ -299,6 +311,7 @@
   </div>
 </aside>
 
+<div id="bottomFade" aria-hidden="true"></div>
 <div id="hint">
   <kbd>Space</kbd> pause &nbsp; <kbd>R</kbd> regenerate &nbsp; <kbd>S</kbd> surprise<br>
   <kbd>E</kbd> screenshot &nbsp; <kbd>1–5</kbd> palettes &nbsp; <kbd>H</kbd> hide all UI &nbsp; <kbd>P</kbd> panel
