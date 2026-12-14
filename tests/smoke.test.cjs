@@ -240,12 +240,18 @@ console.log("ok: keep-fps-while-hidden option");
 // light palettes; must not eat clicks and must hide together with chrome (H)
 {
   if (!/<div id="bottomFade"/.test(html)) throw new Error("css: #bottomFade element missing");
-  if (!/#bottomFade\{[^}]*linear-gradient\(to top,\s*rgba\(7,9,15,/.test(html)) throw new Error("css: #bottomFade lacks the bottom scrim gradient");
+  // dense near-black floor (.85 up to 40% of height): 11px dim text must hit
+  // AA contrast over the blossom palette, not just over dark ones
+  if (!/#bottomFade\{[^}]*linear-gradient\(to top,rgba\(4,6,10,\.85\),rgba\(4,6,10,\.85\) 40%,/.test(html)) throw new Error("css: #bottomFade lacks the dense dark floor gradient");
   if (!/#bottomFade\{[^}]*pointer-events:none/.test(html)) throw new Error("css: bottom scrim would block clicks");
   if (!/body\.chrome-off #bottomFade/.test(html)) throw new Error("css: bottom scrim not hidden in chrome-off mode");
-  if (!/#hint\{[^}]*text-shadow/.test(html)) throw new Error("css: hotkey hint lacks text-shadow for light palettes");
-  if (!/#stats\{[^}]*text-shadow/.test(html)) throw new Error("css: fps counter lacks text-shadow for light palettes");
-  console.log("ok: bottom scrim (gradient, click-through, chrome-off sync, text halos)");
+  // kbd chips get their own dark backing so chip text never depends on the canvas
+  if (!/#hint kbd,#restoreHint kbd\{[^}]*background:rgba\(10,13,20,\.55\)/.test(html)) throw new Error("css: kbd chips lack dark backing");
+  // dual halo: tight shadow + wide glow separates glyphs from bright trails
+  const halo = /text-shadow:0 1px 2px rgba\(0,0,0,\.85\),0 0 6px rgba\(0,0,0,\.45\)/;
+  if (!/#hint\{[^}]*text-shadow/.test(html) || !halo.test(html.match(/#hint\{[^}]*\}/)[0])) throw new Error("css: hotkey hint lacks the dual text halo");
+  if (!/#stats\{[^}]*text-shadow/.test(html) || !halo.test(html.match(/#stats\{[^}]*\}/)[0])) throw new Error("css: fps counter lacks the dual text halo");
+  console.log("ok: bottom scrim (dense floor, click-through, chrome-off sync, chip backing, dual halos)");
 }
 
 // buttons
